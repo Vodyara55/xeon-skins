@@ -21,7 +21,7 @@ jobs:
           BODY: ${{ github.event.issue.body }}
         run: |
           python3 - << 'PY'
-          import os, re, io, urllib.request
+          import os, re, io, base64, urllib.request
           from PIL import Image
 
           title = os.environ["TITLE"]
@@ -31,12 +31,16 @@ jobs:
               raise SystemExit("Invalid nickname format")
           nick = m_nick.group(1)
 
-          m_url = re.search(r"https://[^)\s"']+assets/[^)\s"']+|https://user-images\.githubusercontent\.com/[^)\s"']+", body)
-          if not m_url:
-              raise SystemExit("No PNG attachment found in body: " + body)
+          m_b64 = re.search(r"B64SKIN:([A-Za-z0-9+/=]+)", body)
+          if m_b64:
+              raw = base64.b64decode(m_b64.group(1))
+          else:
+              m_url = re.search(r"https://[^)\s"']+assets/[^)\s"']+|https://user-images\.githubusercontent\.com/[^)\s"']+", body)
+              if not m_url:
+                  raise SystemExit("No skin data found")
+              req = urllib.request.Request(m_url.group(0), headers={"User-Agent": "XeonSkinBot/1.0"})
+              raw = urllib.request.urlopen(req, timeout=15).read()
 
-          req = urllib.request.Request(m_url.group(0), headers={"User-Agent": "XeonSkinBot/1.0"})
-          raw = urllib.request.urlopen(req, timeout=15).read()
           if len(raw) > 50000:
               raise SystemExit("File too large")
 
@@ -53,7 +57,7 @@ jobs:
           git config user.name "xeon-skin-bot"
           git config user.email "41898282+github-actions[bot]@https://github.com"
           git add skins/
-          git diff --staged --quiet || (git commit -m "Update skin via Issue" && git push)
+          git diff --staged --quiet || (git commit -m "Update skin via Launcher" && git push)
       - name: Close issue
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
