@@ -1,0 +1,62 @@
+name: Process Player Skin
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  save-skin:
+    if: startsWith(github.event.issue.title, 'SKIN:')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract and validate PNG skin
+        env:
+          TITLE: ${{ github.event.issue.title }}
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          python3 - << 'PY'
+          import os, re, urllib.request
+          from PIL import Image
+          import io
+
+          title = os.environ["TITLE"]
+          body = os.environ["BODY"]
+          m_nick = re.match(r"^SKIN:\s*([A-Za-z0-9_]{3,16})$", title.strip())
+          if not m_nick:
+              raise SystemExit("Invalid nickname format")
+          nick = m_nick.group(1)
+
+          m_url = re.search(r"https://github\.com/user-attachments/assets/[a-zA-Z0-9-]+|https://user-images\.githubusercontent\.com/[^)\s]+", body)
+          if not m_url:
+              raise SystemExit("No PNG attachment found")
+
+          req = urllib.request.Request(m_url.group(0), headers={"User-Agent": "XeonSkinBot/1.0"})
+          raw = urllib.request.urlopen(req, timeout=15).read()
+          if len(raw) > 30000:
+              raise SystemExit("File too large")
+
+          im = Image.open(io.BytesIO(raw)).convert("RGBA")
+          if im.size not in ((64, 64), (64, 32)):
+              raise SystemExit("Skin must be 64x64 or 64x32")
+
+          os.makedirs("skins", exist_ok=True)
+          im.save(f"skins/{nick}.png", "PNG")
+          print(f"Saved valid skin for {nick}")
+          PY
+      - name: Install Pillow
+        run: pip install pillow
+      - name: Commit skin
+        run: |
+          git config user.name "xeon-skin-bot"
+          git config user.email "bot@https://github.com"
+          git add skins/
+          git diff --staged --quiet || (git commit -m "Update skin via Issue" && git push)
+      - name: Close issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+        run: gh issue close "$ISSUE_NUM" --repo "${{ github.repository }}" -c "Скин успешно обновлён в облаке XEON!"
